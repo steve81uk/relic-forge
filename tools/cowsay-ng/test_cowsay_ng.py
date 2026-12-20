@@ -73,7 +73,7 @@ class Tests(unittest.TestCase):
         s = FakeStream(True)
         c.animate(text, out=s, sleep=lambda x: None, width=14)
         raw = s.getvalue()
-        frames = re.split(c.ESC + '[[][0-9]+A', raw)
+        frames = re.split(re.escape(c.ESC + '[') + '[0-9]+A', raw)
         final = frames[-1].replace(c.ESC + '[K', '').replace(c.ESC + '[?25h', '')
         self.assertEqual(final.rstrip(c.NL), c.render(text, width=14))
         self.assertEqual(len({len(f.split(c.NL)) for f in frames[1:]}), 1)
