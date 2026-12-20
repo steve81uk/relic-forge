@@ -1,0 +1,45 @@
+# cowsay-ng
+
+A zero-dependency, Unicode-safe, cloud-ready cowsay.
+
+## CLI
+
+    python cowsay_ng.py hello world
+    echo 'moo' | python cowsay_ng.py -c cat --mood tired
+    python cowsay_ng.py -t --rainbow 'thinking...'
+    python cowsay_ng.py --list
+
+## Unicode safety
+
+Wide characters (CJK, emoji, ZWJ sequences) and combining marks are measured by display width, so bubbles stay aligned. Control characters are stripped from input, which blocks terminal escape injection.
+
+## Custom packs
+
+Drop .cow or .txt files into any of these folders. Later entries override earlier ones, and packs override built-ins.
+
+- Folders listed in COWSAY_NG_PATH (separated like PATH)
+- ~/.config/cowsay-ng/
+- the packs/ folder next to the script
+
+Classic .cow files work as they are. Plain art files can use the placeholders $thoughts, $eyes, $tongue and $bs (a backslash).
+
+## Cloud
+
+Run as a stateless HTTP service. It reads the PORT variable, so it works on Cloud Run, Fly.io, Render and Heroku-style hosts.
+
+    python cowsay_ng.py --serve
+    docker build -t cowsay-ng . && docker run -p 8080:8080 cowsay-ng
+
+Endpoints:
+
+- GET /say?text=hi&creature=cat&mood=dead&width=30
+- GET /think?text=hmm
+- GET /creatures
+- GET /healthz
+- Add format=json for a JSON response.
+
+Mount custom packs in the container and set COWSAY_NG_PATH to use them.
+
+## Tests
+
+    python -m unittest -v
