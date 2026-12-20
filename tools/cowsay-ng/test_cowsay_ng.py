@@ -1,4 +1,6 @@
+import io
 import os
+import re
 import tempfile
 import threading
 import unittest
@@ -6,6 +8,15 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 import cowsay_ng as c
+
+
+class FakeStream(io.StringIO):
+    def __init__(self, tty):
+        super().__init__()
+        self.tty = tty
+
+    def isatty(self):
+        return self.tty
 
 
 class Tests(unittest.TestCase):
@@ -50,6 +61,30 @@ class Tests(unittest.TestCase):
     def test_control_chars_stripped(self):
         out = c.render('hi' + c.ESC + '[31m')
         self.assertNotIn(c.ESC, out)
+
+    def test_should_animate(self):
+        self.assertFalse(c.should_animate(FakeStream(False), {}))
+        self.assertTrue(c.should_animate(FakeStream(True), {}))
+        self.assertFalse(c.should_animate(FakeStream(True), {'NO_COLOR': '1'}))
+        self.assertFalse(c.should_animate(FakeStream(True), {'TERM': 'dumb'}))
+
+    def test_animate_final_frame_matches_static(self):
+        text = 'hello ' + chr(0x6F22) + chr(0x5B57) + ' world, this wraps nicely'
+        s = FakeStream(True)
+        c.animate(text, out=s, sleep=lambda x: None, width=14)
+        raw = s.getvalue()
+        frames = re.split(c.ESC + '[[][0-9]+A', raw)
+        final = frames[-1].replace(c.ESC + '[K', '').replace(c.ESC + '[?25h', '')
+        self.assertEqual(final.rstrip(c.NL), c.render(text, width=14))
+        self.assertEqual(len({len(f.split(c.NL)) for f in frames[1:]}), 1)
+
+    def test_animate_blinks_and_restores_cursor(self):
+        s = FakeStream(True)
+        c.animate('hi', out=s, sleep=lambda x: None, blinks=2)
+        raw = s.getvalue()
+        self.assertTrue(raw.startswith(c.ESC + '[?25l'))
+        self.assertTrue(raw.endswith(c.ESC + '[?25h'))
+        self.assertEqual(raw.count('(--)'), 2)
 
     def test_server(self):
         c.Handler.creatures = c.load_creatures()

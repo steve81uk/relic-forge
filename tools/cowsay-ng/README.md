@@ -7,7 +7,12 @@ A zero-dependency, Unicode-safe, cloud-ready cowsay.
     python cowsay_ng.py hello world
     echo 'moo' | python cowsay_ng.py -c cat --mood tired
     python cowsay_ng.py -t --rainbow 'thinking...'
+    python cowsay_ng.py --animate 'hello there'
     python cowsay_ng.py --list
+
+## Animation
+
+The --animate flag types the bubble out character by character, then makes the creature blink twice. The bubble keeps its final size from the first frame, so nothing jumps around. It falls back to plain static output when stdout is not a terminal, when NO_COLOR is set, or when TERM is dumb. Animation takes priority over --rainbow for now.
 
 ## Unicode safety
 

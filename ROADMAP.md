@@ -2,7 +2,8 @@
 
 ## cowsay-ng
 - [x] v0.1 say/think, moods, rainbow, Unicode-safe wrapping, custom packs, HTTP server, Dockerfile
-- [ ] v0.2 animation (--animate)
+- [x] v0.2 animation (--animate)
+- [ ] v0.2 animation + rainbow together
 - [ ] v0.2 SVG/PNG export
 - [ ] v0.2 CSV/number summary mode (--pipe-stats)
 - [ ] v0.2 shell hook: exit-code cow

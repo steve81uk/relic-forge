@@ -7,6 +7,7 @@ import os
 import random
 import re
 import sys
+import time
 import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -205,6 +206,52 @@ def rainbow(s):
     return ''.join(out) + ESC + '[0m'
 
 
+def should_animate(stream=None, env=None):
+    stream = stream or sys.stdout
+    env = os.environ if env is None else env
+    return stream.isatty() and 'NO_COLOR' not in env and env.get('TERM') != 'dumb'
+
+
+def animate(text, out=None, sleep=time.sleep, cps=40, blinks=2, **kw):
+    out = out or sys.stdout
+    width = kw.get('width', 40)
+    lines = [p for para in clean(text).rstrip(NL).split(NL) for p in wrap_line(para, width)]
+    flat = NL.join(lines)
+    total = len(flat)
+    state = {'h': 0}
+
+    def frame(k, blink=False):
+        shown = ''.join(ch if (ch == NL or i < k) else chr(160) for i, ch in enumerate(flat))
+        opts = dict(kw)
+        if blink:
+            opts['eyes'] = '--'
+        return render(shown, **opts)
+
+    def draw(s):
+        rows = s.split(NL)
+        if state['h']:
+            out.write(ESC + '[%dA' % state['h'])
+        out.write(NL.join(r + ESC + '[K' for r in rows) + NL)
+        out.flush()
+        state['h'] = len(rows)
+
+    step = max(1, total // 120)
+    out.write(ESC + '[?25l')
+    try:
+        for k in range(0, total + 1, step):
+            draw(frame(k))
+            sleep(step / float(cps))
+        for _ in range(blinks):
+            draw(frame(total))
+            sleep(0.6)
+            draw(frame(total, True))
+            sleep(0.12)
+        draw(frame(total))
+    finally:
+        out.write(ESC + '[?25h')
+        out.flush()
+
+
 class Handler(BaseHTTPRequestHandler):
     creatures = None
 
@@ -255,6 +302,7 @@ def main(argv=None):
     p.add_argument('-l', '--list', action='store_true')
     p.add_argument('-r', '--random', action='store_true')
     p.add_argument('--rainbow', action='store_true')
+    p.add_argument('--animate', action='store_true', help='type the bubble out and blink (TTY only)')
     p.add_argument('--serve', action='store_true', help='run as an HTTP service (uses $PORT)')
     p.add_argument('--host', default='0.0.0.0')
     p.add_argument('--port', type=int, default=int(os.environ.get('PORT', '8080')))
@@ -278,6 +326,10 @@ def main(argv=None):
         print('unknown creature: ' + name, file=sys.stderr)
         return 2
     out = render(text, name, a.think, a.mood, a.eyes, a.tongue, a.width, creatures)
+    if a.animate and should_animate():
+        animate(text, creature=name, think=a.think, mood=a.mood, eyes=a.eyes,
+                tongue=a.tongue, width=a.width, creatures=creatures)
+        return 0
     if a.rainbow and sys.stdout.isatty() and 'NO_COLOR' not in os.environ:
         out = rainbow(out)
     print(out)
