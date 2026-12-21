@@ -99,5 +99,57 @@ class Tests(unittest.TestCase):
             srv.shutdown()
 
 
+
+class CardTests(unittest.TestCase):
+    def test_ibm029_codes(self):
+        self.assertEqual(c.HOLLERITH['A'], ('12', '1'))
+        self.assertEqual(c.HOLLERITH['J'], ('11', '1'))
+        self.assertEqual(c.HOLLERITH['S'], ('0', '2'))
+        self.assertEqual(c.HOLLERITH['Z'], ('0', '9'))
+        self.assertEqual(c.HOLLERITH['/'], ('0', '1'))
+        self.assertEqual(c.HOLLERITH['.'], ('12', '3', '8'))
+        self.assertEqual(c.HOLLERITH[' '], ())
+
+    def test_every_code_is_unique_so_a_reader_can_decode(self):
+        codes = list(c.HOLLERITH.values())
+        self.assertEqual(len(codes), len(set(codes)))
+
+    def test_round_trip_through_a_card_reader(self):
+        text = 'KP 2.0 QUIET. BZ -2.9 NT, WIND 350 KM/S (THE WOLF WILL KNOW?) A+B=C & D*E;'
+        self.assertEqual(c.read_card(c.punch(text)), text)
+
+    def test_lowercase_upcased_and_unknown_marked(self):
+        self.assertEqual(c.card_text('moo ~ ' + chr(0x6F22)), ['MOO ? ?'])
+
+    def test_long_messages_take_more_cards(self):
+        lines = c.card_text('X' * 170)
+        self.assertEqual([len(x) for x in lines], [80, 80, 10])
+        self.assertEqual(c.render_cards('X' * 170).count('card 3'), 1)
+
+    def test_terminal_card_shape(self):
+        rows = c.render_card('A').split(c.NL)
+        self.assertEqual(len(rows), 16)
+        self.assertTrue(all(len(r) == 82 for r in rows))
+        self.assertTrue(rows[2].startswith('|' + chr(0x2588)))   # row 12 punched for A
+        self.assertTrue(rows[5].startswith('|' + chr(0x2588)))   # row 1 punched for A
+
+    def test_svg_is_well_formed_with_one_hole_per_punch(self):
+        import xml.etree.ElementTree as ET
+        svg = c.card_svg('AB <&>')
+        root = ET.fromstring(svg)
+        holes = [e for e in root.iter('{http://www.w3.org/2000/svg}rect') if e.get('rx') == '1']
+        expected = sum(len(c.HOLLERITH[ch]) for ch in 'AB <&>')
+        self.assertEqual(len(holes), expected)
+
+    def test_cli_card_and_svg(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'deck.svg')
+            out = io.StringIO()
+            import contextlib
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(c.main(['--card', '--svg', path, 'hello', 'world']), 0)
+            self.assertIn('/HELLO WORLD', out.getvalue())
+            self.assertTrue(open(path, encoding='utf-8').read().startswith('<svg'))
+
 if __name__ == '__main__':
     unittest.main()
