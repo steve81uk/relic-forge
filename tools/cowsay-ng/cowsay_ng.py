@@ -193,6 +193,109 @@ def render(text, creature='cow', think=False, mood='default', eyes=None,
     return bubble(clean(text).rstrip(NL), width, think) + NL + art
 
 
+# --- punched cards: the message on IBM 80-column cards, IBM 029 keypunch code ---
+CARD_ROWS = ('12', '11', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9')
+_SPECIAL = {
+    '&': '12', '-': '11', '/': '0 1', '.': '12 3 8', '<': '12 4 8', '(': '12 5 8', '+': '12 6 8',
+    '|': '12 7 8', '!': '11 2 8', '$': '11 3 8', '*': '11 4 8', ')': '11 5 8', ';': '11 6 8',
+    ',': '0 3 8', '%': '0 4 8', '_': '0 5 8', '>': '0 6 8', '?': '0 7 8',
+    ':': '2 8', '#': '3 8', '@': '4 8', "'": '5 8', '=': '6 8', '"': '7 8',
+}
+
+
+def _hollerith():
+    code = {' ': ()}
+    for d in range(10):
+        code[str(d)] = (str(d),)
+    for i, ch in enumerate('ABCDEFGHI'):
+        code[ch] = ('12', str(i + 1))
+    for i, ch in enumerate('JKLMNOPQR'):
+        code[ch] = ('11', str(i + 1))
+    for i, ch in enumerate('STUVWXYZ'):
+        code[ch] = ('0', str(i + 2))
+    for ch, rows in _SPECIAL.items():
+        code[ch] = tuple(rows.split())
+    return code
+
+
+HOLLERITH = _hollerith()
+UNHOLLERITH = {rows: ch for ch, rows in HOLLERITH.items()}
+
+
+def card_text(text):
+    """What a keypunch would accept: upper case, one card line per 80 columns; '?' for the rest."""
+    lines = []
+    for line in clean(text).upper().split(NL):
+        line = ''.join(ch if ch in HOLLERITH else '?' for ch in line)
+        lines.extend([line[i:i + 80] for i in range(0, len(line), 80)] or [''])
+    return lines
+
+
+def punch(line):
+    """80 columns of punched rows, e.g. 'A' -> ('12', '1')."""
+    return [HOLLERITH[ch] for ch in line.ljust(80)[:80]]
+
+
+def read_card(columns):
+    """A card reader: punched rows back to text."""
+    return ''.join(UNHOLLERITH.get(tuple(c), '?') for c in columns).rstrip()
+
+
+def render_card(line, number=1):
+    cols = punch(line)
+    rule = '_' * 81
+    out = [' ' + rule, '/' + line.ljust(80)[:80] + '|']
+    for row in CARD_ROWS:
+        cells = ''.join('\u2588' if row in c else (row if len(row) == 1 else ' ') for c in cols)
+        out.append('|' + cells + '|')
+    out.append('|' + ('cowsay-ng relic-forge  card %d' % number).center(80) + '|')
+    out.append('`' + '-' * 80 + "'")
+    return NL.join(out)
+
+
+def render_cards(text):
+    return (NL + NL).join(render_card(line, i + 1) for i, line in enumerate(card_text(text)))
+
+
+def card_svg(text, colour='#efdcae'):
+    """The cards as an SVG deck: true 7 3/8 x 3 1/4 inch proportions, printed digits, real hole positions."""
+    lines = card_text(text)
+    cw, ch, gap = 737.5, 325.0, 24.0
+    x0, colw, rowh, top = 24.0, 8.75, 22.0, 52.0
+    h = len(lines) * (ch + gap) + gap
+    parts = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" font-family="Courier New, monospace">' % (cw + 2 * gap, h),
+             '<rect width="100%" height="100%" fill="#14161c"/>']
+    for n, line in enumerate(lines):
+        oy = gap + n * (ch + gap)
+        ox = gap
+        parts.append('<g transform="translate(%g,%g)">' % (ox, oy))
+        parts.append('<path d="M18 0H%g V%g H0 V18 Z" fill="%s" stroke="#b9a46e"/>' % (cw, ch, colour))
+        cols = punch(line)
+        for c, ch_ in enumerate(line.ljust(80)[:80]):
+            if ch_ != ' ':
+                parts.append('<text x="%g" y="16" font-size="10" fill="#33302a" text-anchor="middle">%s</text>'
+                             % (x0 + c * colw + colw / 2, _xml(ch_)))
+        xs = ' '.join('%g' % (x0 + c * colw + colw / 2) for c in range(80))
+        for r, row in enumerate(CARD_ROWS):
+            y = top + r * rowh
+            if len(row) == 1:   # rows 0-9 are printed on the card; 12 and 11 are blank zone rows
+                parts.append('<text x="%s" y="%g" font-size="7.5" fill="#b4574b" text-anchor="middle">%s</text>'
+                             % (xs, y, row * 80))
+            for c, rows in enumerate(cols):   # holes go on top: a punch removes the printed digit
+                if row in rows:
+                    parts.append('<rect x="%g" y="%g" width="5.2" height="12" rx="1" fill="#14161c"/>'
+                                 % (x0 + c * colw + 1.8, y - 9))
+        parts.append('<text x="%g" y="%g" font-size="9" fill="#8a7a52" text-anchor="end">cowsay-ng · relic-forge · card %d of %d</text>'
+                     % (cw - 14, ch - 8, n + 1, len(lines)))
+        parts.append('</g>')
+    parts.append('</svg>')
+    return NL.join(parts)
+
+
+def _xml(ch):
+    return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}.get(ch, ch)
+
+
 def rainbow(s):
     out, col = [], 0
     for ch in s:
@@ -306,6 +409,8 @@ def main(argv=None):
     p.add_argument('--serve', action='store_true', help='run as an HTTP service (uses $PORT)')
     p.add_argument('--host', default='0.0.0.0')
     p.add_argument('--port', type=int, default=int(os.environ.get('PORT', '8080')))
+    p.add_argument('--card', action='store_true', help='punch the message onto IBM 80-column cards')
+    p.add_argument('--svg', metavar='FILE', help='with --card: also write the cards as an SVG image')
     p.add_argument('--version', action='version', version=__version__)
     a = p.parse_args(argv)
     creatures = load_creatures()
@@ -321,6 +426,12 @@ def main(argv=None):
         text = sys.stdin.read()
     else:
         text = 'moo'
+    if a.card:
+        print(render_cards(text))
+        if a.svg:
+            with open(a.svg, 'w', encoding='utf-8') as f:
+                f.write(card_svg(text))
+        return 0
     name = random.choice(sorted(creatures)) if a.random else a.creature
     if name not in creatures:
         print('unknown creature: ' + name, file=sys.stderr)
